@@ -394,7 +394,8 @@
         <div class="card hidden" id="scoreCard" style="padding:12px 14px">
           <div class="row between"><div class="grow"><div class="xs muted" id="scHead"></div>
             <div class="ellipsis" style="font-weight:600" id="scName"></div></div>
-            <button class="btn sm ghost" id="scSkip">ข้าม</button></div>
+            <button class="btn sm danger" id="scCancel"><svg><use href="#i-undo"/></svg>ยกเลิก</button>
+            <button class="btn sm" id="scSkip">ข้าม</button></div>
           <div id="scPad"></div>
         </div>
         <div class="card log hidden" id="logCard">
@@ -603,7 +604,7 @@
    ============================================================ */
 var CFG = window.APP_CONFIG || {};
 /** เวอร์ชันของหน้านี้ — ต้องตรงกับ liff/version.txt (แก้ทั้งสองที่ทุกครั้งที่อัปเดตหน้าแอป) */
-var APP_BUILD = '2026-12-21.1';
+var APP_BUILD = '2026-12-21.2';
 
 /**
  * อัปเดตหน้าแอปอัตโนมัติ: GitHub Pages ให้เบราว์เซอร์/LINE จำหน้าเก่าได้ถึง 10 นาที
@@ -995,7 +996,7 @@ function renderProgress() {
 }
 
 /* ---- กล้อง: เปิดค้างไว้ สแกนต่อเนื่อง ---- */
-var cam = null, camOn = false, camBusy = false, lastText = '', lastAt = 0, holdUntil = 0, torchOn = false;
+var cam = null, camOn = false, camBusy = false, lastText = '', lastAt = 0, holdUntil = 0, torchOn = false, ignoreText = '', ignoreAt = 0;
 
 function stageState(kind, text) {
   // kind: idle | starting | live | error
@@ -1091,6 +1092,8 @@ document.addEventListener('visibilitychange', function () {
 
 function onDecoded(text) {
   var now = Date.now();
+  if (ignoreText && text === ignoreText && now - ignoreAt < 1500) { ignoreAt = now; return; } // เพิ่งกดยกเลิก: ไม่บันทึกซ้ำจนกว่าจะยกสมุดออก
+  ignoreText = '';
   if (now < holdUntil) return;                          // พักสั้น ๆ หลังแสดงผล
   if (text === lastText && now - lastAt < 2500) return; // เล่มเดิมยังอยู่หน้ากล้อง
   lastText = text; lastAt = now;
@@ -1146,6 +1149,7 @@ function record(raw) {
     lsSet(LS_QUEUE, QUEUE); saveLocal();
     showResult('ok', s.name, (s.num ? 'เลขที่ ' + s.num + ' · ' : '') + s.className + (late ? ' · ส่งช้า' : ''));
     renderProgress();
+    scoreEntry = e;
     var asking = openScorePad(a, s);
     scheduleFlush(asking ? 2500 : 500); // รอครูกดคะแนนก่อน จะได้ส่งขึ้นพร้อมกัน
   }
@@ -1183,7 +1187,7 @@ function dupPop(a, s, prev) {
     '<div class="row" style="gap:8px">' + (scored ? '<button class="btn grow" id="popScore">' + (hasVal(v) ? 'แก้คะแนน' : 'ให้คะแนน') + '</button>' : '') +
     '<button class="btn primary grow" id="popOk">ตกลง</button></div></div>';
   $('popOk').onclick = function () { closePop(); resumeLineScan(); };
-  if ($('popScore')) $('popScore').onclick = function () { closePop(); openScorePad(a, s); };
+  if ($('popScore')) $('popScore').onclick = function () { closePop(); scoreEntry = null; openScorePad(a, s); };
   setChip('กด "ตกลง" แล้วสแกนเล่มถัดไป');
 }
 function closePop() { popFor = null; $('popHost').innerHTML = ''; setChip(); }
@@ -1257,12 +1261,14 @@ function noScoreTasks() { return lsGet(LS_NOSCORE) || {}; }
  * แผงให้คะแนนใต้กล้อง — งานที่ยังไม่ตั้งคะแนนเต็ม จะถามคะแนนเต็มก่อน (เลือก "ไม่ให้คะแนนงานนี้" ได้)
  * @return {boolean} true = เปิดแผงอยู่
  */
+var scoreEntry = null; // รายการที่เพิ่งสแกน (ยกเลิกได้จากแผงคะแนน) · null = เปิดแก้คะแนนของเดิม จึงไม่แสดงปุ่มยกเลิก
 function openScorePad(a, s) {
+  show('scCancel', !!scoreEntry);
   if (!hasScore(a)) {
     if (noScoreTasks()[a.assignment_id]) return false;
     scoreFor = { aid: a.assignment_id, sid: s.id };
     $('scHead').textContent = 'ให้คะแนนงานนี้ไหม? เลือกคะแนนเต็มก่อน (ตั้งครั้งเดียว)';
-    $('scName').textContent = s.name + (s.num ? ' · เลขที่ ' + s.num : ' · ' + s.id);
+    $('scName').textContent = s.name;
     $('scPad').innerHTML = '<div class="score-setup">' + [5, 10, 20, 50, 100].map(function (n) { return '<button class="btn" type="button" data-max="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
       '<div class="row" style="margin-top:8px"><input class="input grow" id="maxInput" type="number" inputmode="decimal" min="1" max="1000" placeholder="คะแนนเต็มอื่น ๆ"><button class="btn primary" type="button" data-max-ok>ตั้งค่า</button></div>' +
       '<button class="btn ghost sm block" type="button" data-no-score style="margin-top:6px">ไม่ให้คะแนนงานนี้ (บันทึกแค่การส่ง)</button>';
@@ -1289,7 +1295,7 @@ function openScorePad(a, s) {
   var max = Number(a.max_score), cur = (subsOf(a.assignment_id)[norm(s.id)] || [])[3];
   scoreFor = { aid: a.assignment_id, sid: s.id };
   $('scHead').textContent = 'ให้คะแนน · เต็ม ' + max;
-  $('scName').textContent = s.name + (s.num ? ' · เลขที่ ' + s.num : ' · ' + s.id);
+  $('scName').textContent = s.name;
   $('scPad').innerHTML = scorePadHtml(max, cur);
   bindScorePad($('scPad'), max, function (v) {
     setScore(a.assignment_id, s.id, v);
@@ -1303,8 +1309,9 @@ function openScorePad(a, s) {
   return true;
 }
 /** มือถือ: เลื่อนให้เห็นแผงคะแนน (อยู่ใต้กล้อง) */
-function revealScorePad() {
-  if (window.innerWidth >= 760) return;
+function revealScorePad() { setTimeout(revealScorePadNow, 0); } // รอให้รายการล่าสุดแสดงก่อน หน้าจึงยาวพอให้เลื่อน
+function revealScorePadNow() {
+  if (window.innerWidth >= 760 || !scoreFor) return;
   var r = $('scoreCard').getBoundingClientRect(), bottom = window.innerHeight - 84;
   if (r.bottom > bottom) window.scrollBy({ top: Math.min(r.bottom - bottom, r.top - 70), behavior: 'smooth' });
 }
@@ -1324,10 +1331,19 @@ function setMaxScore(a, max, s) {
 }
 /** keepLine = true: ปิดเพราะมีการสแกนใหม่ (ไม่ต้องเปิดตัวสแกน LINE ต่อ) */
 function closeScorePad(keepLine) {
-  scoreFor = null; hide('scoreCard'); setChip();
+  scoreFor = null; scoreEntry = null; hide('scoreCard'); setChip();
   if (!keepLine) resumeLineScan();
 }
 $('scSkip').onclick = function () { closeScorePad(); };
+/** สแกนผิดคน: ยกเลิกทันทีไม่ต้องยืนยัน (กดพลาดก็สแกนใหม่ได้) */
+$('scCancel').onclick = function () {
+  var e = scoreEntry;
+  if (!e) return;
+  if (norm(parseStudent(lastText)) === norm(e.sid)) { ignoreText = lastText; ignoreAt = Date.now(); }
+  hideResult();
+  closeScorePad();
+  undoEntry(e);
+};
 
 /** ให้คะแนน: แสดงผลทันที แล้วเข้าคิวบันทึก (แนบไปกับรายการส่งงานที่ยังไม่ขึ้น server ถ้ามี) */
 var inflight = {};
@@ -1371,30 +1387,47 @@ $('logList').addEventListener('click', function (ev) {
   if (!e) return;
   confirmSheet('ยกเลิกการบันทึก?', e.name + ' (' + e.sid + ') จะกลับเป็น "ยังไม่ส่ง"', 'ยกเลิกการบันทึก', true).then(function (yes) {
     if (!yes) return;
-    var same = function (q) { return norm(q.assignmentId) === norm(e.aid) && norm(q.studentId) === norm(e.sid); };
-    var done = function () {
-      QUEUE = QUEUE.filter(function (q) { return !(same(q) && q.scoreOnly && !inflight[q.cid]); });
-      lsSet(LS_QUEUE, QUEUE);
-      if (scoreFor && same({ assignmentId: scoreFor.aid, studentId: scoreFor.sid })) closeScorePad();
-      delete subsOf(e.aid)[norm(e.sid)];
-      e.state = 'undone'; e.msg = 'ยกเลิกแล้ว';
-      saveLocal(); renderLog(); if (STATE.task) renderProgress();
-      toast('ยกเลิกแล้ว');
-    };
-    if (inflight[e.id]) { toast('กำลังบันทึกรายการนี้ขึ้น Google — รอสักครู่แล้วกดยกเลิกอีกครั้ง', 'warn', 3500); return; }
-    if (QUEUE.some(function (q) { return q.cid === e.id; })) {
+    undoEntry(e);
+  });
+});
+/** ยกเลิกรายการที่บันทึก — ถ้ากำลังส่งขึ้น Google อยู่ จะรอให้เสร็จแล้วยกเลิกให้เอง */
+var undoing = {}; // id → รายการที่กำลังยกเลิก
+function undoEntry(e) {
+  if (undoing[e.id] || e.state !== 'ok') return;
+  undoing[e.id] = e;
+  var started = Date.now(), told = false;
+  var same = function (q) { return norm(q.assignmentId) === norm(e.aid) && norm(q.studentId) === norm(e.sid); };
+  var end = function () { delete undoing[e.id]; };
+  var done = function () {
+    end();
+    QUEUE = QUEUE.filter(function (q) { return !(same(q) && q.scoreOnly && !inflight[q.cid]); });
+    lsSet(LS_QUEUE, QUEUE); updateSync();
+    if (scoreFor && same({ assignmentId: scoreFor.aid, studentId: scoreFor.sid })) closeScorePad();
+    delete subsOf(e.aid)[norm(e.sid)];
+    e.state = 'undone'; e.msg = 'ยกเลิกแล้ว';
+    saveLocal(); renderLog(); if (STATE.task) renderProgress();
+    toast('ยกเลิก ' + e.name + ' แล้ว');
+  };
+  (function step() {
+    if (e.state !== 'ok' || e.foreign) { end(); return; } // บันทึกไม่สำเร็จ หรือมีคนบันทึกไว้ก่อน → ไม่มีอะไรให้ยกเลิก
+    if (!inflight[e.id] && QUEUE.some(function (q) { return q.cid === e.id; })) { // ยังไม่ขึ้น Google
       QUEUE = QUEUE.filter(function (q) { return q.cid !== e.id; });
-      lsSet(LS_QUEUE, QUEUE); updateSync(); done();
+      done();
       return;
     }
     var subId = e.subId || (subsOf(e.aid)[norm(e.sid)] || [])[1];
-    if (!subId) { toast('กำลังบันทึกรายการนี้ ลองอีกครั้งในไม่กี่วินาที', 'warn'); return; }
+    if (inflight[e.id] || !subId) {
+      if (Date.now() - started > 120000) { end(); toast('ยังยกเลิก ' + e.name + ' ไม่ได้ — กดยกเลิกอีกครั้งที่รายการล่าสุด', 'err', 5000); return; }
+      if (!told) { told = true; toast('กำลังยกเลิก ' + e.name + '…'); }
+      setTimeout(step, 300);
+      return;
+    }
     api('undo', { submissionId: subId }).then(function (r) {
-      if (!r.ok && r.code !== 'NOT_FOUND') { toast(r.message, 'err'); return; }
+      if (!r.ok && r.code !== 'NOT_FOUND') { end(); toast('ยกเลิก ' + e.name + ' ไม่สำเร็จ: ' + r.message, 'err', 5000); return; }
       done();
-    }).catch(netError);
-  });
-});
+    }).catch(function (err) { end(); netError(err); });
+  })();
+}
 
 /* พิมพ์รหัสแทนการสแกน */
 $('typeBtn').onclick = function () {
@@ -1437,7 +1470,7 @@ function flush() {
     batch.forEach(function (q) {
       var x = byCid[q.cid];
       if (!x) return;
-      var e = STATE.log.filter(function (l) { return l.id === q.cid; })[0];
+      var e = STATE.log.filter(function (l) { return l.id === q.cid; })[0] || undoing[q.cid];
       var m = subsOf(q.assignmentId), k = norm(q.studentId);
       if (q.scoreOnly) { // ให้คะแนนอย่างเดียว — ไม่แตะสถานะการส่ง
         if (!x.ok) { toast('บันทึกคะแนนไม่สำเร็จ: ' + (BY_ID[k] ? BY_ID[k].name + ' — ' : '') + x.message, 'err', 4500); feedback('err'); }
@@ -1445,7 +1478,7 @@ function flush() {
       }
       if (x.ok || x.code === 'DUPLICATE') {
         if (m[k]) { m[k][1] = x.submission_id; if (x.ok) m[k][2] = !!x.isLate; if (x.score !== undefined && !QUEUE.some(function (o) { return o.scoreOnly && norm(o.assignmentId) === norm(q.assignmentId) && norm(o.studentId) === k; })) m[k][3] = x.score; }
-        if (e) { e.pending = false; e.subId = x.submission_id; if (!x.ok) { STATE.log = STATE.log.filter(function (l) { return l !== e; }); toast(e.name + ' ส่งแล้ว (มีคนบันทึกไว้ก่อน)', 'warn'); } }
+        if (e) { e.pending = false; e.subId = x.submission_id; if (!x.ok) { e.foreign = true; STATE.log = STATE.log.filter(function (l) { return l !== e; }); toast(e.name + ' ส่งแล้ว (มีคนบันทึกไว้ก่อน)', 'warn'); } }
       } else {
         delete m[k];
         if (e) { e.state = 'err'; e.pending = false; e.msg = x.message; }
