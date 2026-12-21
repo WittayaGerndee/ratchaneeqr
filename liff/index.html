@@ -67,18 +67,22 @@
   .count { font-size: 2rem; font-weight: 700; line-height: 1; letter-spacing: -.5px; }
   .count small { font-size: 1rem; color: var(--muted); font-weight: 500; }
   .stage { position: relative; background: #0b1220; border-radius: 20px; overflow: hidden; aspect-ratio: 4 / 3; margin-bottom: 12px; }
-  #reader { position: absolute; inset: 0; }
-  #reader video { width: 100% !important; height: 100% !important; object-fit: cover; }
+  /* html5-qrcode ใส่ position:relative ให้ #reader เอง ต้องบังคับทับ — จัดภาพให้อยู่กลางกรอบ (สัดส่วนจริง) เพื่อให้จุดที่อ่าน QR ตรงกับกรอบที่เห็น */
+  #reader { position: absolute !important; left: 0; right: 0; top: 50%; transform: translateY(-50%); }
+  #reader video { width: 100% !important; height: auto !important; }
+  #qr-shaded-region { display: none !important; }
   #reader img[alt="Info icon"], #reader__dashboard, #reader__header_message { display: none !important; }
   .frame { position: absolute; inset: 15%; border-radius: 18px; pointer-events: none;
     box-shadow: 0 0 0 9999px rgba(11,18,32,.35); outline: 3px solid rgba(255,255,255,.9); outline-offset: -3px; transition: outline-color .15s; }
   .stage.flash-ok .frame { outline-color: #22c55e; } .stage.flash-dup .frame { outline-color: #f59e0b; } .stage.flash-err .frame { outline-color: #ef4444; }
   .stage-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #e2e8f0; text-align: center; padding: 20px; }
   .stage-msg svg { width: 44px; height: 44px; }
-  .stage-chip { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,.6); color: #fff; font-size: .8rem; padding: 5px 12px; border-radius: 99px; white-space: nowrap; }
-  .result { position: absolute; left: 12px; right: 12px; bottom: 12px; border-radius: 14px; padding: 12px 14px; display: flex; gap: 12px; align-items: center;
-    background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.25); transform: translateY(0); transition: transform .2s, opacity .2s; }
-  .result.gone { transform: translateY(20px); opacity: 0; pointer-events: none; }
+  .stage-chip { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,.6); color: #fff; font-size: .75rem; line-height: 1.4; padding: 3px 12px; border-radius: 99px; white-space: nowrap; }
+  /* ผลสแกน: แถบใต้กล้อง (ไม่บังภาพ) สูงคงที่ตลอด หน้าจอจึงไม่ขยับระหว่างสแกนรัว ๆ */
+  .result { border-radius: 14px; padding: 8px 14px; height: 64px; margin-bottom: 12px; display: flex; gap: 12px; align-items: center;
+    background: #fff; border: 2px solid var(--line); transition: border-color .15s, background .15s; }
+  .result.ok { border-color: var(--accent); background: var(--accent-weak); } .result.dup { border-color: #f59e0b; } .result.err { border-color: var(--bad); background: var(--bad-weak); }
+  .result.gone .ic { background: var(--bg); color: var(--faint); } .result.gone .t { font-weight: 500; font-size: .95rem; color: var(--muted); }
   .result .ic { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; }
   .result .ic svg { width: 24px; height: 24px; }
   .result.ok .ic { background: var(--accent); color: #fff; } .result.dup .ic { background: #f59e0b; color: #fff; } .result.err .ic { background: var(--bad); color: #fff; }
@@ -195,7 +199,7 @@
   #scanner { display: flex; flex-direction: column; }
   #scanner.hidden { display: none !important; }
   .scan-side { display: contents; }
-  #scanner .task-head { order: 1; } #scanner .stage { order: 2; } #scoreCard { order: 3; } #scanner .controls { order: 4; } #typeCard { order: 5; } #logCard { order: 6; }
+  #scanner .task-head { order: 1; } #scanner .stage, #scanner .result { order: 2; } #scoreCard { order: 3; } #scanner .controls { order: 4; } #typeCard { order: 5; } #logCard { order: 6; }
 
   /* gradebook (ตารางคะแนน) — จอกว้างบนคอม / iPad */
   .gb-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -287,7 +291,7 @@
     #setGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; } #setGrid .set-col > .card + .card { margin-top: 12px; } #setGrid .card { margin-bottom: 0; }
     /* สแกน: กล้องซ้าย · คะแนน + รายการล่าสุด ขวา */
     #scanner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-items: start; }
-    #scanner > .task-head, #scanner > .stage, #scanner > .controls, #scanner > #typeCard { grid-column: 1; }
+    #scanner > .task-head, #scanner > .stage, #scanner > .result, #scanner > .controls, #scanner > #typeCard { grid-column: 1; }
     .scan-side { display: block; grid-column: 2; grid-row: 1 / span 6; position: sticky; top: 76px; }
     .stage { aspect-ratio: auto; height: min(50vh, 460px); min-height: 300px; }
     /* สรุป */
@@ -372,8 +376,9 @@
             <button class="btn" id="lineScanBtn">ใช้ตัวสแกนของ LINE</button>
           </div>
         </div>
-        <div class="result gone" id="result"><div class="ic" id="rIc"></div><div class="grow"><div class="t ellipsis" id="rT"></div><div class="s ellipsis" id="rS"></div></div></div>
       </div>
+
+      <div class="result gone" id="result" role="status"><div class="ic" id="rIc"></div><div class="grow"><div class="t ellipsis" id="rT"></div><div class="s ellipsis" id="rS"></div></div></div>
 
       <div class="controls">
         <button class="btn" id="camToggle"><svg><use href="#i-pause"/></svg><span>หยุดกล้อง</span></button>
@@ -598,7 +603,7 @@
    ============================================================ */
 var CFG = window.APP_CONFIG || {};
 /** เวอร์ชันของหน้านี้ — ต้องตรงกับ liff/version.txt (แก้ทั้งสองที่ทุกครั้งที่อัปเดตหน้าแอป) */
-var APP_BUILD = '2026-10-22.2';
+var APP_BUILD = '2026-12-21.1';
 
 /**
  * อัปเดตหน้าแอปอัตโนมัติ: GitHub Pages ให้เบราว์เซอร์/LINE จำหน้าเก่าได้ถึง 10 นาที
@@ -1017,7 +1022,8 @@ function startCam() {
   } catch (e) { camBusy = false; camFailed(e); return; }
   cam.start({ facingMode: 'environment' }, {
     fps: 20, aspectRatio: 1, disableFlip: true,
-    qrbox: function (w, h) { var m = Math.floor(Math.min(w, h) * 0.7); return { width: m, height: m }; }
+    // พื้นที่อ่าน QR = กรอบขาว + เผื่อรอบ ๆ เล็กน้อย (ไม่เกินส่วนที่มองเห็นในกล้อง)
+    qrbox: function (w, h) { return { width: Math.floor(w * 0.8), height: Math.floor(Math.min(h, $('stage').clientHeight) * 0.85) }; }
   }, onDecoded, function () {}).then(function () {
     camOn = true; camBusy = false;
     // ถ้าผู้ใช้เปลี่ยนหน้าไประหว่างเปิดกล้อง ให้ปิดทันที
@@ -1183,7 +1189,11 @@ function dupPop(a, s, prev) {
 function closePop() { popFor = null; $('popHost').innerHTML = ''; setChip(); }
 /** ข้อความบนกล้อง: บอกครูว่ารออะไรอยู่ */
 function setChip(text) { $('chip').textContent = text || 'ส่องกล้องไปที่ QR บนสมุด'; }
-function hideResult() { $('result').className = 'result gone'; }
+function hideResult() {
+  $('result').className = 'result gone';
+  $('rIc').innerHTML = icon('scan');
+  $('rT').textContent = 'ผลสแกนจะแสดงตรงนี้'; $('rS').textContent = '';
+}
 
 function renderLog() {
   var list = STATE.log;
